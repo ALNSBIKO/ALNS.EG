@@ -66,20 +66,64 @@ table{width:100%;border-collapse:collapse;background:#181b22e6;font-size:14px}
 td,th{border:1px solid var(--line);padding:9px;text-align:right;white-space:nowrap}
 .warn{color:var(--bad);font-weight:bold}
 #menu{overflow:auto}
+#login{max-width:980px;margin:0 auto;min-height:100vh;display:flex;align-items:center;justify-content:center}
+.stage{display:grid;grid-template-columns:1fr 1.15fr;width:100%;border-radius:22px;overflow:hidden;border:1px solid #6db7ff44;box-shadow:0 30px 90px #000c,0 0 60px #2f7fd033;background:#0e1520e6;animation:rise .7s ease both}
+#loginForm{margin:0;border:0;border-radius:0;box-shadow:none!important;padding:36px 30px;background:transparent!important}
+#loginForm h1{font-size:28px;margin:0}#loginForm p{color:var(--mut)}
+#loginForm input{padding:13px;border-radius:10px;background:#0a1019}
+#loginForm input:focus{outline:0;border-color:var(--acc);box-shadow:0 0 0 3px #f59a2333}
+#loginBtn{padding:14px;font-size:17px;border-radius:10px;background:linear-gradient(90deg,#f59a23,#ffc15e)}
+#loginBtn:hover{filter:brightness(1.1)}
+.screen{position:relative;background:#101a26;min-height:300px;display:flex;align-items:center;overflow:hidden}
+.screen .banner{position:absolute;inset:0;height:100%;aspect-ratio:auto;object-fit:contain;border:0;border-radius:0;box-shadow:none}
+.c{position:absolute;width:30px;height:30px;border:2px solid #fff9}
+.c1{top:16px;left:16px;border-right:0;border-bottom:0}.c2{top:16px;right:16px;border-left:0;border-bottom:0}
+.c3{bottom:16px;left:16px;border-right:0;border-top:0}.c4{bottom:16px;right:16px;border-left:0;border-top:0}
+.rec,.tc{position:absolute;font:bold 13px monospace;color:#fff}
+.rec{top:25px;left:56px;display:flex;gap:7px;align-items:center}.tc{bottom:25px;right:56px;opacity:.8}
+.rec b{width:10px;height:10px;border-radius:50%;background:#ff3b3b;box-shadow:0 0 10px #ff3b3b;animation:blink 1.2s infinite}
+#action{position:fixed;inset:0;z-index:20;background:#070b11f2;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:14px}
+#action strong{font-size:34px;color:var(--acc);animation:rise .5s .5s both}
+.lens{fill:#0a1019;animation:lens .9s .2s forwards}.lamp{fill:#401515;animation:lamp .3s .5s forwards}
+#flash{position:fixed;inset:0;z-index:30;background:#fff;pointer-events:none;animation:flash .7s ease-out forwards}
+@keyframes rise{from{opacity:0;transform:translateY(20px)}}
+@keyframes blink{50%{opacity:.2}}
+@keyframes lens{to{fill:#bfe6ff;filter:drop-shadow(0 0 22px #6db7ff)}}
+@keyframes lamp{to{fill:#ff3b3b;filter:drop-shadow(0 0 10px #ff3b3b)}}
+@keyframes flash{from{opacity:.9}to{opacity:0}}
+@media(max-width:760px){.stage{grid-template-columns:1fr}.screen{min-height:0;aspect-ratio:16/9}}
+@media(prefers-reduced-motion:reduce){.stage,.rec b,#action strong{animation:none}#flash{display:none}}
 </style>
 </head>
 <body class="login">
 <div id="login">
-  <img class="banner" alt="ALANS.BIKO Global Solutions">
-  <form class="card" id="loginForm">
-    <h1>🎬 TEAM ALNS</h1>
-    <p>سجل دخولك</p>
-    <label>الإيميل<input id="user" type="email" autocomplete="username" dir="ltr" required></label>
-    <label>كلمة السر<input id="pass" type="password" autocomplete="current-password" dir="ltr" required></label>
-    <div id="loginErr"></div>
-    <button class="primary" id="loginBtn">دخول</button>
-  </form>
+  <div class="stage">
+    <div class="screen">
+      <img class="banner" alt="ALANS.BIKO Global Solutions">
+      <i class="c c1"></i><i class="c c2"></i><i class="c c3"></i><i class="c c4"></i>
+      <span class="rec"><b></b> REC</span>
+      <span class="tc" dir="ltr">4K · 24fps · <span id="tc">00:00:00</span></span>
+    </div>
+    <form class="card" id="loginForm">
+      <h1>🎬 غرفة المخرج</h1>
+      <p>سجل دخولك وابدأ التصوير</p>
+      <label>الإيميل<input id="user" type="email" autocomplete="username" dir="ltr" placeholder="name@example.com" required></label>
+      <label>كلمة السر<input id="pass" type="password" autocomplete="current-password" dir="ltr" placeholder="••••••••" required></label>
+      <div id="loginErr" role="alert"></div>
+      <button class="primary" id="loginBtn">▶ أكشن</button>
+    </form>
+  </div>
 </div>
+
+<div id="action" hidden aria-hidden="true">
+  <svg viewBox="0 0 240 180" width="260">
+    <g fill="#232b3a" stroke="#8fb8e8" stroke-width="3"><circle cx="75" cy="38" r="26"/><circle cx="132" cy="38" r="26"/><rect x="35" y="64" width="145" height="90" rx="14"/><path d="M180 90L225 68V150L180 128Z"/></g>
+    <circle class="lens" cx="102" cy="109" r="30" stroke="#f59a23" stroke-width="6"/>
+    <circle class="lamp" cx="158" cy="82" r="7"/>
+  </svg>
+  <strong>أكشن!</strong>
+</div>
+<div id="flash" hidden aria-hidden="true"></div>
 
 <div class="wrap" id="app" hidden>
   <div id="sync" role="status"></div>
@@ -730,6 +774,14 @@ async function enter(user) {
   }
 }
 
+function playAction() {
+  $('action').hidden = false;
+  setTimeout(() => { $('action').hidden = true; $('flash').hidden = false; }, 1600);
+  setTimeout(() => $('flash').hidden = true, 2400);
+}
+const started = Date.now();
+setInterval(() => { if (!$('login').hidden) $('tc').textContent = new Date(Date.now() - started).toISOString().slice(11, 19); }, 1000);
+
 const fail = m => { $('loginErr').textContent = m; $('loginBtn').disabled = false; };
 $('loginForm').onsubmit = async e => {
   e.preventDefault();
@@ -741,6 +793,7 @@ $('loginForm').onsubmit = async e => {
     const { data, error } = await db.auth.signInWithPassword({ email: $('user').value.trim(), password: $('pass').value });
     if (error) return fail(error.code === 'invalid_credentials' ? 'الإيميل أو كلمة السر غلط' : 'مشكلة في الدخول: ' + error.message);
     await enter(data.user);
+    playAction();
     $('loginBtn').disabled = false;
   } catch (err) { fail('مشكلة في السيرفر: ' + err.message); }
 };
