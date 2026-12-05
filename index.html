@@ -573,14 +573,17 @@ async function oldData() {
 }
 
 async function enter(user) {
-  uid = user.id;
+  // لو الحساب شريك، يفتح بيانات صاحب السيستم
+  const link = await db.from('team_access').select('owner').eq('member', user.id).maybeSingle();
+  if (link.error && !['42P01', 'PGRST205'].includes(link.error.code)) throw link.error;
+  uid = (link.data && link.data.owner) || user.id;
   const r = await fetchRow();
   apply(r);
   $('loginForm').reset();
   $('login').hidden = true;
   $('app').hidden = false;
   showPage('home');
-  if (!r) {
+  if (!r && uid === user.id) {
     const old = await oldData();
     if (old) { clients = old.clients || []; team = old.team || []; save(); }
   }
