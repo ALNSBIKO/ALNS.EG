@@ -318,6 +318,7 @@ function render() {
 function openForm(c) {
   editing = c ? c.id : null;
   $('form').reset();
+  $('form').elements.shootDate.required = false;
   $('formTitle').textContent = c ? 'تعديل العميل' : 'عميل جديد';
   if (c) for (const el of $('form').elements) if (el.name) el.value = c[el.name] ?? '';
   $('dlg').showModal();
@@ -336,6 +337,7 @@ $('pickOk').onclick = () => {
   const c = clients.find(x => x.id === $('pickClient').value);
   $('pick').close();
   openForm(c);
+  if (page === 'schedule') $('form').elements.shootDate.required = true;
   $('form').elements[page === 'schedule' ? 'shootDate' : 'expLocation'].focus();
 };
 $('cancel').onclick = () => $('dlg').close();
@@ -589,14 +591,15 @@ function renderExtra() {
   const edit = c => `<button data-edit="${esc(c.id)}">تعديل</button>`;
 
   // جدول التصوير
-  const shoots = clients.filter(c => c.shootDate && c.status !== 'done' && c.shootDate >= today())
-    .sort((a, b) => (a.shootDate + (a.shootTime || '')).localeCompare(b.shootDate + (b.shootTime || '')));
-  const clash = c => shoots.some(o => o !== c && o.shootDate === c.shootDate &&
+  const past = c => c.status === 'done' || c.shootDate < today();
+  const shoots = clients.filter(c => c.shootDate)
+    .sort((a, b) => past(a) - past(b) || (a.shootDate + (a.shootTime || '')).localeCompare(b.shootDate + (b.shootTime || '')));
+  const clash = c => !past(c) && shoots.some(o => o !== c && !past(o) && o.shootDate === c.shootDate &&
     ((c.shootTime && o.shootTime === c.shootTime) || (c.assignee && o.assignee === c.assignee)));
-  $('schedule').innerHTML = '<h3>مواعيد التصوير الجاية</h3><div class="scroll">' + table(['اليوم', 'الساعة', 'العميل', 'المكان', 'المسؤول', 'تنبيه', ''],
+  $('schedule').innerHTML = '<h3>مواعيد التصوير</h3><div class="scroll">' + table(['اليوم', 'الساعة', 'العميل', 'المكان', 'المسؤول', 'تنبيه', ''],
     shoots.map(c => [new Date(c.shootDate + 'T12:00').toLocaleDateString('ar-EG-u-nu-latn', { weekday:'long', day:'numeric', month:'long' }),
       esc(c.shootTime || '—'), esc(c.name), esc(c.location || '—'), esc(c.assignee || '—'),
-      clash(c) ? '<span class="warn">⚠️ تعارض</span>' : days(c.shootDate) === 0 ? 'النهارده' : 'بعد ' + days(c.shootDate) + ' يوم', edit(c)])) + '</div>';
+      c.status === 'done' ? 'تم التسليم' : past(c) ? 'ميعاد فات' : clash(c) ? '<span class="warn">⚠️ تعارض</span>' : days(c.shootDate) === 0 ? 'النهارده' : 'بعد ' + days(c.shootDate) + ' يوم', edit(c)])) + '</div>';
 
   // مراحل الشغل
   $('board').innerHTML = Object.entries(STAGES).map(([key, title]) => {
