@@ -128,6 +128,12 @@ td,th{border:1px solid var(--line);padding:9px;text-align:right;white-space:nowr
   </div>
 </div>
 
+<dialog id="pick">
+  <h3 id="pickTitle"></h3>
+  <label>اختار العميل<select id="pickClient"></select></label>
+  <div class="actions"><button class="primary" id="pickOk">التالي</button><button id="pickCancel">إلغاء</button></div>
+</dialog>
+
 <dialog id="menu">
   <h3>القائمة</h3>
   <button data-page="home">📊 الرئيسية</button>
@@ -317,7 +323,21 @@ function openForm(c) {
   $('dlg').showModal();
 }
 
-$('add').onclick = () => page === 'team' ? openTeam() : openForm();
+$('add').onclick = () => {
+  if (page === 'team') return openTeam();
+  if (page !== 'schedule' && page !== 'finance') return openForm();
+  if (!clients.length) { alert('ضيف عميل الأول'); return openForm(); }
+  $('pickTitle').textContent = page === 'schedule' ? 'ميعاد تصوير جديد' : 'إضافة مصاريف';
+  $('pickClient').innerHTML = clients.map(c => `<option value="${esc(c.id)}">${esc(c.name)}</option>`).join('');
+  $('pick').showModal();
+};
+$('pickCancel').onclick = () => $('pick').close();
+$('pickOk').onclick = () => {
+  const c = clients.find(x => x.id === $('pickClient').value);
+  $('pick').close();
+  openForm(c);
+  $('form').elements[page === 'schedule' ? 'shootDate' : 'expLocation'].focus();
+};
 $('cancel').onclick = () => $('dlg').close();
 $('q').oninput = $('filter').onchange = render;
 
@@ -624,9 +644,10 @@ function showPage(name) {
   $('teamPage').hidden = !t;
   const extra = { schedule: '📅 جدول التصوير', stages: '🎞️ مراحل الشغل', finance: '💸 الحسابات' };
   Object.keys(extra).forEach(k => $(k + 'Page').hidden = name !== k);
-  $('add').hidden = $('xlsx').hidden = home || !!extra[name];
+  $('add').hidden = home;
+  $('xlsx').hidden = home || !!extra[name];
   $('title').textContent = extra[name] || (home ? '📊 الرئيسية' : t ? '👥 TEAM ALNS' : '🎬 تفاصيل العملاء');
-  $('add').textContent = t ? '+ موظف جديد' : '+ عميل جديد';
+  $('add').textContent = { team: '+ موظف جديد', schedule: '+ ميعاد تصوير', finance: '+ مصاريف', stages: '+ شغل جديد' }[name] || '+ عميل جديد';
   $('xlsx').textContent = t ? '📗 سحب شيت الفريق' : '📗 سحب شيت العملاء';
 }
 $('menuBtn').onclick = () => $('menu').showModal();
