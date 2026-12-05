@@ -57,6 +57,15 @@ body::before{content:"";position:fixed;inset:-30px;z-index:-1;pointer-events:non
 #login .card{border-color:#2f7fd088;box-shadow:0 20px 60px #000a}
 #homePage h3{text-shadow:0 2px 8px #000}
 #homePage .stat{border-top:3px solid var(--acc)}
+.board{display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:10px;margin-bottom:80px}
+.col{background:#101620cc;border:1px solid var(--line);border-radius:12px;padding:10px}
+.col h4{margin:0 0 10px;color:var(--acc)}
+.col .card{margin-bottom:8px;padding:10px}.col select{margin-top:8px}
+.scroll{overflow-x:auto;margin-bottom:80px}
+table{width:100%;border-collapse:collapse;background:#181b22e6;font-size:14px}
+td,th{border:1px solid var(--line);padding:9px;text-align:right;white-space:nowrap}
+.warn{color:var(--bad);font-weight:bold}
+#menu{overflow:auto}
 </style>
 </head>
 <body class="login">
@@ -103,6 +112,15 @@ body::before{content:"";position:fixed;inset:-30px;z-index:-1;pointer-events:non
   </div>
   <div class="grid" id="list"></div>
   </div>
+  <div id="schedulePage" hidden>
+    <div id="schedule"></div>
+  </div>
+  <div id="stagesPage" hidden><div class="board" id="board"></div></div>
+  <div id="financePage" hidden>
+    <div class="stats" id="finStats"></div>
+    <h3>حسب الشهر (على ميعاد بدء الشغل)</h3><div class="scroll" id="finMonths"></div>
+    <h3>حسب العميل</h3><div class="scroll" id="finClients"></div>
+  </div>
   <div id="teamPage" hidden>
     <div class="stats" id="teamStats"></div>
     <div class="tools"><input id="tq" placeholder="🔍 ابحث باسم الموظف أو شغله"></div>
@@ -114,6 +132,9 @@ body::before{content:"";position:fixed;inset:-30px;z-index:-1;pointer-events:non
   <h3>القائمة</h3>
   <button data-page="home">📊 الرئيسية</button>
   <button data-page="clients">🎬 تفاصيل العملاء</button>
+  <button data-page="schedule">📅 جدول التصوير</button>
+  <button data-page="stages">🎞️ مراحل الشغل</button>
+  <button data-page="finance">💸 الحسابات</button>
   <button data-page="team">👥 TEAM ALNS</button>
   <button class="danger" id="logout">🔒 تسجيل خروج</button>
   <button data-page="">✖ إغلاق</button>
@@ -156,6 +177,17 @@ body::before{content:"";position:fixed;inset:-30px;z-index:-1;pointer-events:non
       <label>ميعاد انتهاء الشغل<input name="end" type="date"></label>
       <label>ميعاد التسليم<input name="delivery" type="date"></label>
       <label>الحالة<select name="status"><option value="active">شغل جاري</option><option value="done">تم التسليم</option></select></label>
+      <label>مرحلة الشغل<select name="stage"><option value="script">سكريبت</option><option value="shoot">تصوير</option><option value="edit">مونتاج</option><option value="review">مراجعة العميل</option></select></label>
+      <label>المسؤول من التيم<input name="assignee" list="names" autocomplete="off"></label>
+      <label>يوم التصوير<input name="shootDate" type="date"></label>
+      <label>ساعة التصوير<input name="shootTime" type="time"></label>
+      <label class="full">مكان التصوير<input name="location"></label>
+      <label>مصاريف اللوكيشن<input name="expLocation" type="number" min="0" step="any"></label>
+      <label>مصاريف المعدات<input name="expGear" type="number" min="0" step="any"></label>
+      <label>مصاريف المواصلات<input name="expTransport" type="number" min="0" step="any"></label>
+      <label>أجر فريلانسر<input name="expFreelance" type="number" min="0" step="any"></label>
+      <label>مصاريف تانية<input name="expOther" type="number" min="0" step="any"></label>
+      <datalist id="names"></datalist>
       <label class="full">ملاحظات<textarea name="notes" rows="3"></textarea></label>
     </div>
     <div class="actions">
@@ -174,7 +206,8 @@ document.body.style.setProperty('--brand', 'url(' + BRAND + ')');
 </script>
 <script>
 const KEY = 'director_clients';
-const NUMS = ['total','paid','photos','photosDone','reels','reelsDone'];
+const EXPS = ['expLocation','expGear','expTransport','expFreelance','expOther'];
+const NUMS = ['total','paid','photos','photosDone','reels','reelsDone', ...EXPS];
 const $ = id => document.getElementById(id);
 let clients = [];
 try { clients = JSON.parse(localStorage.getItem(KEY)) || []; } catch (e) {}
@@ -227,6 +260,7 @@ const row = (k, v) => `<div class="row"><span>${k}</span><b>${v}</b></div>`;
 
 function render() {
   renderTeam();
+  renderExtra();
   const sum = f => clients.reduce((t, c) => t + f(c), 0);
   const active = clients.filter(c => c.status !== 'done');
   $('stats').innerHTML = [
@@ -256,6 +290,8 @@ function render() {
       ${row('📸 الصور', `اتصور ${n(c.photosDone)} من ${n(c.photos)} (باقي ${left(c.photos, c.photosDone)})`)}
       ${row('🎞️ الريلز', `اتصور ${n(c.reelsDone)} من ${n(c.reels)} (باقي ${left(c.reels, c.reelsDone)})`)}
       <div class="bar"><i style="width:${pct}%"></i></div>
+      ${row('🎞️ المرحلة', c.status === 'done' ? STAGES.done : STAGES[c.stage || 'script'])}
+      ${row('📅 التصوير', esc([c.shootDate, c.shootTime].filter(Boolean).join(' ') || '—'))}
       ${row('🚀 البدء', esc(c.start || '—'))}
       ${row('🏁 الانتهاء', esc(c.end || '—'))}
       ${row('📦 التسليم', esc(c.delivery || '—'))}
@@ -329,7 +365,9 @@ const COLS = {
   id:'كود', name:'اسم العميل', phone:'رقم التليفون', total:'إجمالي الاتفاق', paid:'دفع', rest:'باقي فلوس',
   photos:'الصور المطلوبة', photosDone:'صور اتصورت', photosLeft:'صور باقية',
   reels:'الريلز المطلوبة', reelsDone:'ريلز اتصورت', reelsLeft:'ريلز باقية',
-  start:'ميعاد البدء', end:'ميعاد الانتهاء', delivery:'ميعاد التسليم', status:'الحالة', notes:'ملاحظات'
+  start:'ميعاد البدء', end:'ميعاد الانتهاء', delivery:'ميعاد التسليم', status:'الحالة', notes:'ملاحظات',
+  stage:'المرحلة', assignee:'المسؤول', shootDate:'يوم التصوير', shootTime:'ساعة التصوير', location:'مكان التصوير',
+  expLocation:'مصاريف اللوكيشن', expGear:'مصاريف المعدات', expTransport:'مصاريف المواصلات', expFreelance:'أجر فريلانسر', expOther:'مصاريف تانية'
 };
 const hasExcel = () => window.XLSX || (alert('مكتبة Excel ما حملتش. اتأكد من النت واعمل Refresh.'), false);
 
@@ -338,7 +376,7 @@ $('xlsx').onclick = () => {
   if (page === 'team') return teamExcel();
   const rows = clients.map(c => {
     const v = { ...c, rest: left(c.total, c.paid), photosLeft: left(c.photos, c.photosDone),
-      reelsLeft: left(c.reels, c.reelsDone), status: c.status === 'done' ? 'تم التسليم' : 'شغل جاري' };
+      reelsLeft: left(c.reels, c.reelsDone), stage: STAGES[c.stage || 'script'], status: c.status === 'done' ? 'تم التسليم' : 'شغل جاري' };
     return Object.fromEntries(Object.entries(COLS).map(([k, t]) => [t, v[k] ?? '']));
   });
   const ws = XLSX.utils.json_to_sheet(rows, { header: Object.values(COLS) });
@@ -375,6 +413,10 @@ function fromExcel(buffer) {
     ['start', 'end', 'delivery'].forEach(k => c[k] = toDate(c[k]));
     c.status = String(c.status).trim() === 'تم التسليم' ? 'done' : 'active';
     c.notes = String(c.notes);
+    c.stage = Object.keys(STAGES).find(k => STAGES[k] === String(c.stage).trim()) || 'script';
+    c.shootDate = toDate(c.shootDate);
+    if (typeof c.shootTime === 'number') c.shootTime = new Date(Math.round(c.shootTime * 1440) * 60000).toISOString().slice(11, 16);
+    c.assignee = String(c.assignee); c.location = String(c.location); c.shootTime = String(c.shootTime);
     return c;
   });
 }
@@ -518,6 +560,61 @@ function teamFromExcel(buffer) {
   });
 }
 
+const STAGES = { script:'سكريبت', shoot:'تصوير', edit:'مونتاج', review:'مراجعة العميل', done:'تم التسليم' };
+const cost = c => EXPS.reduce((s, k) => s + n(c[k]), 0);
+const table = (head, rows) => rows.length ? `<table><tr>${head.map(x => `<th>${x}</th>`).join('')}</tr>${rows.map(r => `<tr>${r.map(x => `<td>${x}</td>`).join('')}</tr>`).join('')}</table>` : '<div class="empty">لسه مفيش بيانات</div>';
+
+function renderExtra() {
+  $('names').innerHTML = team.map(m => `<option value="${esc(m.name)}">`).join('');
+  const edit = c => `<button data-edit="${esc(c.id)}">تعديل</button>`;
+
+  // جدول التصوير
+  const shoots = clients.filter(c => c.shootDate && c.status !== 'done' && c.shootDate >= today())
+    .sort((a, b) => (a.shootDate + (a.shootTime || '')).localeCompare(b.shootDate + (b.shootTime || '')));
+  const clash = c => shoots.some(o => o !== c && o.shootDate === c.shootDate &&
+    ((c.shootTime && o.shootTime === c.shootTime) || (c.assignee && o.assignee === c.assignee)));
+  $('schedule').innerHTML = '<h3>مواعيد التصوير الجاية</h3><div class="scroll">' + table(['اليوم', 'الساعة', 'العميل', 'المكان', 'المسؤول', 'تنبيه', ''],
+    shoots.map(c => [new Date(c.shootDate + 'T12:00').toLocaleDateString('ar-EG-u-nu-latn', { weekday:'long', day:'numeric', month:'long' }),
+      esc(c.shootTime || '—'), esc(c.name), esc(c.location || '—'), esc(c.assignee || '—'),
+      clash(c) ? '<span class="warn">⚠️ تعارض</span>' : days(c.shootDate) === 0 ? 'النهارده' : 'بعد ' + days(c.shootDate) + ' يوم', edit(c)])) + '</div>';
+
+  // مراحل الشغل
+  $('board').innerHTML = Object.entries(STAGES).map(([key, title]) => {
+    const list = clients.filter(c => (c.status === 'done' ? 'done' : c.stage || 'script') === key);
+    return `<div class="col"><h4>${title} (${list.length})</h4>` + list.map(c => `<div class="card"><b>${esc(c.name)}</b>
+      <div>👤 ${esc(c.assignee || 'بدون مسؤول')}</div><div>📦 ${esc(c.delivery || '—')}</div>
+      <select data-stage="${esc(c.id)}" aria-label="المرحلة">${Object.entries(STAGES).map(([k, t]) => `<option value="${k}"${k === key ? ' selected' : ''}>${t}</option>`).join('')}</select></div>`).join('') + '</div>';
+  }).join('');
+
+  // الحسابات
+  const total = (list, f) => list.reduce((s, c) => s + f(c), 0);
+  const profit = v => v < 0 ? `<span class="warn"><bdi>${money(v)}</bdi></span>` : money(v);
+  $('finStats').innerHTML = [
+    ['إجمالي الاتفاقات', money(total(clients, c => n(c.total)))],
+    ['المقبوض', money(total(clients, c => n(c.paid)))],
+    ['مصاريف المشاريع', money(total(clients, cost))],
+    ['صافي ربح المشاريع (قبل المرتبات)', profit(total(clients, c => n(c.total) - cost(c)))]
+  ].map(([k, v]) => `<div class="stat">${k}<b>${v}</b></div>`).join('');
+  const months = [...new Set(clients.map(c => (c.start || '').slice(0, 7)))].sort().reverse();
+  $('finMonths').innerHTML = table(['الشهر', 'الاتفاقات', 'المقبوض', 'المصاريف', 'الصافي'], months.map(m => {
+    const l = clients.filter(c => (c.start || '').slice(0, 7) === m);
+    return [esc(m || 'بدون تاريخ'), money(total(l, c => n(c.total))), money(total(l, c => n(c.paid))), money(total(l, cost)), profit(total(l, c => n(c.total) - cost(c)))];
+  }));
+  $('finClients').innerHTML = table(['العميل', 'الاتفاق', 'المصاريف', 'الصافي', ''],
+    clients.map(c => [esc(c.name), money(c.total), money(cost(c)), profit(n(c.total) - cost(c)), edit(c)]));
+}
+$('schedule').onclick = $('finClients').onclick = e => {
+  const b = e.target.closest('button[data-edit]');
+  if (b) openForm(clients.find(c => c.id === b.dataset.edit));
+};
+$('board').onchange = e => {
+  const c = clients.find(x => x.id === e.target.dataset.stage);
+  if (!c) return;
+  if (e.target.value === 'done') c.status = 'done';
+  else { c.status = 'active'; c.stage = e.target.value; }
+  save();
+};
+
 function showPage(name) {
   document.body.className = name === 'home' ? 'home' : 'inner';
   page = name;
@@ -525,8 +622,10 @@ function showPage(name) {
   $('homePage').hidden = !home;
   $('clientsPage').hidden = name !== 'clients';
   $('teamPage').hidden = !t;
-  $('add').hidden = $('xlsx').hidden = home;
-  $('title').textContent = home ? '📊 الرئيسية' : t ? '👥 TEAM ALNS' : '🎬 تفاصيل العملاء';
+  const extra = { schedule: '📅 جدول التصوير', stages: '🎞️ مراحل الشغل', finance: '💸 الحسابات' };
+  Object.keys(extra).forEach(k => $(k + 'Page').hidden = name !== k);
+  $('add').hidden = $('xlsx').hidden = home || !!extra[name];
+  $('title').textContent = extra[name] || (home ? '📊 الرئيسية' : t ? '👥 TEAM ALNS' : '🎬 تفاصيل العملاء');
   $('add').textContent = t ? '+ موظف جديد' : '+ عميل جديد';
   $('xlsx').textContent = t ? '📗 سحب شيت الفريق' : '📗 سحب شيت العملاء';
 }
