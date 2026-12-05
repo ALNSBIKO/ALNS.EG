@@ -37,19 +37,26 @@ dialog::backdrop{background:#000a}
 label{font-size:13px;color:var(--mut)}label>*{margin-top:4px}
 .full{grid-column:1/-1}
 .empty{text-align:center;color:var(--mut);padding:50px;grid-column:1/-1}
+[hidden]{display:none!important}
+.brand{display:flex;align-items:center;gap:10px}
+#menuBtn{font-size:22px;line-height:1;padding:8px 15px}
+#menu{margin:0 0 0 auto;right:0;left:auto;top:0;bottom:0;height:100%;max-height:100%;width:min(280px,85vw);border-radius:0}
+#menu button{display:block;width:100%;margin-top:10px;text-align:right}
 </style>
 </head>
 <body>
 <div class="wrap">
   <header>
-    <h1>🎬 سيستم عملاء المخرج</h1>
+    <div class="brand"><button id="menuBtn" aria-label="القائمة">⋮</button><h1 id="title">🎬 تفاصيل العملاء</h1></div>
     <div>
       <button class="primary" id="add">+ عميل جديد</button>
+      <button id="xlsx">📗 تصدير Excel</button>
       <button id="export">⬇️ نسخة احتياطية</button>
       <button id="importBtn">⬆️ استرجاع</button>
-      <input type="file" id="file" accept=".json" hidden>
+      <input type="file" id="file" accept=".json,.xlsx,.xls" hidden>
     </div>
   </header>
+  <div id="clientsPage">
   <div class="stats" id="stats"></div>
   <div class="tools">
     <input id="q" placeholder="🔍 ابحث بالاسم أو رقم التليفون">
@@ -62,7 +69,41 @@ label{font-size:13px;color:var(--mut)}label>*{margin-top:4px}
     </select>
   </div>
   <div class="grid" id="list"></div>
+  </div>
+  <div id="teamPage" hidden>
+    <div class="stats" id="teamStats"></div>
+    <div class="tools"><input id="tq" placeholder="🔍 ابحث باسم الموظف أو شغله"></div>
+    <div class="grid" id="teamList"></div>
+  </div>
 </div>
+
+<dialog id="menu">
+  <h3>القائمة</h3>
+  <button data-page="clients">🎬 تفاصيل العملاء</button>
+  <button data-page="team">👥 TEAM ALNS</button>
+  <button data-page="">✖ إغلاق</button>
+</dialog>
+
+<dialog id="tdlg">
+  <form id="tform">
+    <h3 id="tformTitle"></h3>
+    <div class="fields">
+      <label>اسم الموظف<input name="name" required></label>
+      <label>عمل الموظف<input name="job"></label>
+      <label>الراتب الثابت (ج.م)<input name="salary" type="number" min="0" step="any"></label>
+      <label>الراتب الإضافي (ج.م)<input name="extra" type="number" min="0" step="any"></label>
+      <label>عدد أيام العمل<input name="days" type="number" min="0" step="any"></label>
+      <label>عدد ساعات العمل<input name="hours" type="number" min="0" step="any"></label>
+      <label>ميعاد القبض<input name="payday" type="date"></label>
+      <label>قبض كام (ج.م)<input name="paid" type="number" min="0" step="any"></label>
+      <label class="full">ملاحظات<textarea name="notes" rows="2"></textarea></label>
+    </div>
+    <div class="actions">
+      <button class="primary">حفظ</button>
+      <button type="button" id="tcancel">إلغاء</button>
+    </div>
+  </form>
+</dialog>
 
 <dialog id="dlg">
   <form id="form">
@@ -89,6 +130,7 @@ label{font-size:13px;color:var(--mut)}label>*{margin-top:4px}
   </form>
 </dialog>
 
+<script src="https://cdn.sheetjs.com/xlsx-0.20.3/package/dist/xlsx.full.min.js"></script>
 <script>
 const KEY = 'director_clients';
 const NUMS = ['total','paid','photos','photosDone','reels','reelsDone'];
@@ -96,9 +138,14 @@ const $ = id => document.getElementById(id);
 let clients = [];
 try { clients = JSON.parse(localStorage.getItem(KEY)) || []; } catch (e) {}
 let editing = null;
+const TKEY = 'alns_team';
+const TNUMS = ['salary','extra','days','hours','paid'];
+let team = [];
+try { team = JSON.parse(localStorage.getItem(TKEY)) || []; } catch (e) {}
+let page = 'clients', tEditing = null;
 
 function save() {
-  try { localStorage.setItem(KEY, JSON.stringify(clients)); }
+  try { localStorage.setItem(KEY, JSON.stringify(clients)); localStorage.setItem(TKEY, JSON.stringify(team)); }
   catch (e) { alert('المتصفح مش قادر يحفظ البيانات! خد نسخة احتياطية.'); }
   render();
 }
@@ -129,6 +176,7 @@ function wa(phone) {
 const row = (k, v) => `<div class="row"><span>${k}</span><b>${v}</b></div>`;
 
 function render() {
+  renderTeam();
   const sum = f => clients.reduce((t, c) => t + f(c), 0);
   const active = clients.filter(c => c.status !== 'done');
   $('stats').innerHTML = [
@@ -181,7 +229,7 @@ function openForm(c) {
   $('dlg').showModal();
 }
 
-$('add').onclick = () => openForm();
+$('add').onclick = () => page === 'team' ? openTeam() : openForm();
 $('cancel').onclick = () => $('dlg').close();
 $('q').oninput = $('filter').onchange = render;
 
@@ -221,20 +269,221 @@ $('list').onclick = e => {
 
 $('export').onclick = () => {
   const a = document.createElement('a');
-  a.href = URL.createObjectURL(new Blob([JSON.stringify(clients, null, 2)], { type: 'application/json' }));
-  a.download = 'clients-' + today() + '.json';
+  a.href = URL.createObjectURL(new Blob([JSON.stringify({ clients, team }, null, 2)], { type: 'application/json' }));
+  a.download = 'backup-' + today() + '.json';
   a.click();
 };
-$('importBtn').onclick = () => $('file').click();
-$('file').onchange = async e => {
-  try {
-    const data = JSON.parse(await e.target.files[0].text());
-    if (!Array.isArray(data) || !data.every(c => c && c.id && c.name)) throw 0;
-    if (confirm('هيتم استبدال البيانات الحالية بالنسخة دي. موافق؟')) { clients = data; save(); }
-  } catch (err) { alert('الملف ده مش نسخة احتياطية صحيحة'); }
-  e.target.value = '';
+const COLS = {
+  id:'كود', name:'اسم العميل', phone:'رقم التليفون', total:'إجمالي الاتفاق', paid:'دفع', rest:'باقي فلوس',
+  photos:'الصور المطلوبة', photosDone:'صور اتصورت', photosLeft:'صور باقية',
+  reels:'الريلز المطلوبة', reelsDone:'ريلز اتصورت', reelsLeft:'ريلز باقية',
+  start:'ميعاد البدء', end:'ميعاد الانتهاء', delivery:'ميعاد التسليم', status:'الحالة', notes:'ملاحظات'
+};
+const hasExcel = () => window.XLSX || (alert('مكتبة Excel ما حملتش. اتأكد من النت واعمل Refresh.'), false);
+
+$('xlsx').onclick = () => {
+  if (!hasExcel()) return;
+  if (page === 'team') return teamExcel();
+  const rows = clients.map(c => {
+    const v = { ...c, rest: left(c.total, c.paid), photosLeft: left(c.photos, c.photosDone),
+      reelsLeft: left(c.reels, c.reelsDone), status: c.status === 'done' ? 'تم التسليم' : 'شغل جاري' };
+    return Object.fromEntries(Object.entries(COLS).map(([k, t]) => [t, v[k] ?? '']));
+  });
+  const ws = XLSX.utils.json_to_sheet(rows, { header: Object.values(COLS) });
+  ws['!cols'] = Object.keys(COLS).map(k => ({ wch: k === 'notes' ? 40 : 18 }));
+  const wb = XLSX.utils.book_new();
+  wb.Workbook = { Views: [{ RTL: true }] };
+  XLSX.utils.book_append_sheet(wb, ws, 'العملاء');
+  XLSX.writeFile(wb, 'clients-' + today() + '.xlsx');
 };
 
+// تحويل تاريخ Excel (رقم أو يوم/شهر/سنة) للصيغة سنة-شهر-يوم
+function toDate(v) {
+  const iso = (y, m, d) => y + '-' + String(m).padStart(2, '0') + '-' + String(d).padStart(2, '0');
+  if (typeof v === 'number') { const d = XLSX.SSF.parse_date_code(v); return d ? iso(d.y, d.m, d.d) : ''; }
+  const s = String(v ?? '').trim();
+  let m = s.match(/^(\d{4})[-\/](\d{1,2})[-\/](\d{1,2})$/);
+  if (m) return iso(m[1], m[2], m[3]);
+  m = s.match(/^(\d{1,2})[-\/](\d{1,2})[-\/](\d{4})$/);
+  return m ? iso(m[3], m[2], m[1]) : '';
+}
+
+function fromExcel(buffer) {
+  const wb = XLSX.read(buffer);
+  const rows = XLSX.utils.sheet_to_json(wb.Sheets[wb.SheetNames[0]], { defval: '' });
+  return rows.filter(r => String(r[COLS.name] ?? '').trim()).map((r, i) => {
+    const c = {};
+    for (const k in COLS) c[k] = r[COLS[k]] ?? '';
+    delete c.rest; delete c.photosLeft; delete c.reelsLeft;
+    c.id = String(c.id || Date.now().toString(36) + '-' + i);
+    c.name = String(c.name).trim();
+    c.phone = String(c.phone).trim();
+    if (/^1\d{9}$/.test(c.phone)) c.phone = '0' + c.phone;
+    NUMS.forEach(k => c[k] = n(c[k]));
+    ['start', 'end', 'delivery'].forEach(k => c[k] = toDate(c[k]));
+    c.status = String(c.status).trim() === 'تم التسليم' ? 'done' : 'active';
+    c.notes = String(c.notes);
+    return c;
+  });
+}
+
+$('importBtn').onclick = () => $('file').click();
+const valid = list => Array.isArray(list) && list.every(x => x && x.id && x.name) && new Set(list.map(x => x.id)).size === list.length;
+$('file').onchange = async e => {
+  const file = e.target.files[0];
+  if (!file) return;
+  try {
+    let c, t;
+    if (file.name.toLowerCase().endsWith('.json')) {
+      const d = JSON.parse(await file.text());
+      if (Array.isArray(d)) c = d; else ({ clients: c, team: t } = d);
+    } else {
+      if (!hasExcel()) return;
+      const buf = await file.arrayBuffer();
+      const first = XLSX.read(buf).SheetNames[0];
+      if (first === 'الفريق') t = teamFromExcel(buf); else c = fromExcel(buf);
+    }
+    if ((!c && !t) || (c && !valid(c)) || (t && !valid(t)) || !((c || []).length + (t || []).length)) throw 0;
+    const msg = [c && c.length + ' عميل', t && t.length + ' موظف'].filter(Boolean).join(' و ');
+    if (confirm('الملف فيه ' + msg + '، وهيستبدل البيانات الحالية المقابلة. موافق؟')) {
+      if (c) clients = c;
+      if (t) team = t;
+      save();
+    }
+  } catch (err) { alert('الملف ده مش نسخة صحيحة (أو فيه كود متكرر)'); }
+  finally { e.target.value = ''; }
+};
+
+// ===== TEAM ALNS =====
+const due = m => n(m.salary) + n(m.extra);
+const payState = m => !due(m) ? ['', 'حدد الراتب'] : n(m.paid) >= due(m) ? ['done', 'قبض ✅']
+  : m.payday && days(m.payday) < 0 ? ['late', 'ما قبضش - متأخر']
+  : n(m.paid) > 0 ? ['soon', 'قبض جزء'] : ['', 'لسه ما قبضش'];
+
+function renderTeam() {
+  const sum = f => team.reduce((s, m) => s + f(m), 0);
+  $('teamStats').innerHTML = [
+    ['عدد الموظفين', team.length],
+    ['إجمالي المرتبات', money(sum(due))],
+    ['اتقبض', money(sum(m => n(m.paid)))],
+    ['باقي للقبض', money(sum(m => left(due(m), m.paid)))]
+  ].map(([k, v]) => `<div class="stat">${k}<b>${v}</b></div>`).join('');
+  const q = $('tq').value.trim().toLowerCase();
+  $('teamList').innerHTML = team.filter(m => (m.name + ' ' + (m.job || '')).toLowerCase().includes(q)).map(m => {
+    const [cls, text] = payState(m), id = esc(m.id);
+    return `<div class="card">
+      <div class="top"><h3>${esc(m.name)}</h3><span class="badge ${cls}">${text}</span></div>
+      ${row('🎥 العمل', esc(m.job || '—'))}
+      ${row('💵 الراتب الثابت', money(m.salary))}
+      ${row('➕ الراتب الإضافي', money(m.extra))}
+      ${row('🧮 الإجمالي', money(due(m)))}
+      ${row('📅 أيام العمل', n(m.days))}
+      ${row('⏱️ ساعات العمل', n(m.hours))}
+      ${row('🗓️ ميعاد القبض', esc(m.payday || '—'))}
+      ${row('✅ قبض', money(m.paid))}
+      ${row('⏳ باقيله', money(left(due(m), m.paid)))}
+      ${m.notes ? `<p>📝 ${esc(m.notes)}</p>` : ''}
+      <div class="actions">
+        <button data-act="day" data-id="${id}">+1 يوم</button>
+        <button data-act="pay" data-id="${id}">+ قبض</button>
+        <button data-act="month" data-id="${id}">شهر جديد</button>
+        <button data-act="edit" data-id="${id}">تعديل</button>
+        <button class="danger" data-act="del" data-id="${id}">حذف</button>
+      </div>
+    </div>`;
+  }).join('') || '<div class="empty">مفيش موظفين. دوس "+ موظف جديد".</div>';
+}
+
+function openTeam(m) {
+  tEditing = m ? m.id : null;
+  $('tform').reset();
+  $('tformTitle').textContent = m ? 'تعديل الموظف' : 'موظف جديد';
+  if (m) for (const el of $('tform').elements) if (el.name) el.value = m[el.name] ?? '';
+  $('tdlg').showModal();
+}
+$('tcancel').onclick = () => $('tdlg').close();
+$('tq').oninput = renderTeam;
+$('tform').onsubmit = e => {
+  e.preventDefault();
+  const data = Object.fromEntries(new FormData(e.target));
+  TNUMS.forEach(k => data[k] = n(data[k]));
+  if (tEditing) Object.assign(team.find(m => m.id === tEditing), data);
+  else team.push({ id: 't' + Date.now().toString(36), ...data });
+  $('tdlg').close();
+  save();
+};
+function nextMonth(date) {
+  if (!date) return '';
+  const [y, m, d] = date.split('-').map(Number);
+  const last = new Date(Date.UTC(y, m + 1, 0)).getUTCDate();
+  return new Date(Date.UTC(y, m, Math.min(d, last))).toISOString().slice(0, 10);
+}
+$('teamList').onclick = e => {
+  const b = e.target.closest('button[data-act]');
+  if (!b) return;
+  const m = team.find(x => x.id === b.dataset.id), act = b.dataset.act;
+  if (act === 'edit') return openTeam(m);
+  if (act === 'del') {
+    if (!confirm('تحذف ' + m.name + '؟')) return;
+    team = team.filter(x => x !== m);
+  }
+  if (act === 'day') m.days = n(m.days) + 1;
+  if (act === 'pay') {
+    const v = Number(prompt('قبض كام دلوقتي؟'));
+    if (!(v > 0)) return;
+    m.paid = n(m.paid) + v;
+  }
+  if (act === 'month') {
+    if (!confirm('هيصفر الأيام والساعات والإضافي والمقبوض ويأجل ميعاد القبض شهر. باقي للموظف ' + money(left(due(m), m.paid)) + ' ومش هيترحل. صدّر Excel الأول لو محتاج السجل. تكمل؟')) return;
+    Object.assign(m, { days: 0, hours: 0, extra: 0, paid: 0, payday: nextMonth(m.payday) });
+  }
+  save();
+};
+
+const TCOLS = { id:'كود', name:'اسم الموظف', job:'عمل الموظف', salary:'الراتب الثابت', extra:'الراتب الإضافي', total:'الإجمالي',
+  days:'أيام العمل', hours:'ساعات العمل', payday:'ميعاد القبض', status:'حالة القبض', paid:'قبض', rest:'باقيله', notes:'ملاحظات' };
+function teamExcel() {
+  const rows = team.map(m => {
+    const v = { ...m, total: due(m), rest: left(due(m), m.paid), status: payState(m)[1] };
+    return Object.fromEntries(Object.entries(TCOLS).map(([k, t]) => [t, v[k] ?? '']));
+  });
+  const ws = XLSX.utils.json_to_sheet(rows, { header: Object.values(TCOLS) });
+  ws['!cols'] = Object.keys(TCOLS).map(() => ({ wch: 18 }));
+  const wb = XLSX.utils.book_new();
+  wb.Workbook = { Views: [{ RTL: true }] };
+  XLSX.utils.book_append_sheet(wb, ws, 'الفريق');
+  XLSX.writeFile(wb, 'team-alns-' + today() + '.xlsx');
+}
+function teamFromExcel(buffer) {
+  const wb = XLSX.read(buffer);
+  const rows = XLSX.utils.sheet_to_json(wb.Sheets[wb.SheetNames[0]], { defval: '' });
+  return rows.filter(r => String(r[TCOLS.name] ?? '').trim()).map((r, i) => {
+    const get = k => r[TCOLS[k]] ?? '';
+    const m = { id: String(get('id') || 't' + Date.now().toString(36) + '-' + i), name: String(get('name')).trim(),
+      job: String(get('job')), payday: toDate(get('payday')), notes: String(get('notes')) };
+    TNUMS.forEach(k => m[k] = n(get(k)));
+    return m;
+  });
+}
+
+function showPage(name) {
+  page = name;
+  const t = name === 'team';
+  $('clientsPage').hidden = t;
+  $('teamPage').hidden = !t;
+  $('title').textContent = t ? '👥 TEAM ALNS' : '🎬 تفاصيل العملاء';
+  $('add').textContent = t ? '+ موظف جديد' : '+ عميل جديد';
+  $('xlsx').textContent = t ? '📗 سحب شيت الفريق' : '📗 سحب شيت العملاء';
+}
+$('menuBtn').onclick = () => $('menu').showModal();
+$('menu').onclick = e => {
+  const b = e.target.closest('button[data-page]');
+  if (!b && e.target !== $('menu')) return;
+  if (b && b.dataset.page) showPage(b.dataset.page);
+  $('menu').close();
+};
+
+showPage('clients');
 render();
 </script>
 </body>
