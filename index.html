@@ -42,10 +42,27 @@ label{font-size:13px;color:var(--mut)}label>*{margin-top:4px}
 #menuBtn{font-size:22px;line-height:1;padding:8px 15px}
 #menu{margin:0 0 0 auto;right:0;left:auto;top:0;bottom:0;height:100%;max-height:100%;width:min(280px,85vw);border-radius:0}
 #menu button{display:block;width:100%;margin-top:10px;text-align:right}
+#login{max-width:380px;margin:10vh auto;padding:16px;text-align:center}
+#login label{display:block;text-align:right;margin-bottom:10px}
+#login button{width:100%;margin-top:8px}
+#loginErr{color:var(--bad);min-height:20px}
+#sync{text-align:center;font-size:13px;color:var(--mut);min-height:18px}
 </style>
 </head>
 <body>
-<div class="wrap">
+<div id="login">
+  <form class="card" id="loginForm">
+    <h1>🎬 TEAM ALNS</h1>
+    <p>سجل دخولك</p>
+    <label>الإيميل<input id="user" type="email" autocomplete="username" dir="ltr" required></label>
+    <label>كلمة السر<input id="pass" type="password" autocomplete="current-password" dir="ltr" required></label>
+    <div id="loginErr"></div>
+    <button class="primary" id="loginBtn">دخول</button>
+  </form>
+</div>
+
+<div class="wrap" id="app" hidden>
+  <div id="sync" role="status"></div>
   <header>
     <div class="brand"><button id="menuBtn" aria-label="القائمة">⋮</button><h1 id="title">🎬 تفاصيل العملاء</h1></div>
     <div>
@@ -56,6 +73,10 @@ label{font-size:13px;color:var(--mut)}label>*{margin-top:4px}
       <input type="file" id="file" accept=".json,.xlsx,.xls" hidden>
     </div>
   </header>
+  <div id="homePage">
+    <h3>📊 إحصائيات العملاء</h3><div class="stats" id="homeClients"></div>
+    <h3>👥 إحصائيات TEAM ALNS</h3><div class="stats" id="homeTeam"></div>
+  </div>
   <div id="clientsPage">
   <div class="stats" id="stats"></div>
   <div class="tools">
@@ -79,8 +100,10 @@ label{font-size:13px;color:var(--mut)}label>*{margin-top:4px}
 
 <dialog id="menu">
   <h3>القائمة</h3>
+  <button data-page="home">📊 الرئيسية</button>
   <button data-page="clients">🎬 تفاصيل العملاء</button>
   <button data-page="team">👥 TEAM ALNS</button>
+  <button class="danger" id="logout">🔒 تسجيل خروج</button>
   <button data-page="">✖ إغلاق</button>
 </dialog>
 
@@ -131,6 +154,7 @@ label{font-size:13px;color:var(--mut)}label>*{margin-top:4px}
 </dialog>
 
 <script src="https://cdn.sheetjs.com/xlsx-0.20.3/package/dist/xlsx.full.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
 <script>
 const KEY = 'director_clients';
 const NUMS = ['total','paid','photos','photosDone','reels','reelsDone'];
@@ -145,9 +169,18 @@ try { team = JSON.parse(localStorage.getItem(TKEY)) || []; } catch (e) {}
 let page = 'clients', tEditing = null;
 
 function save() {
-  try { localStorage.setItem(KEY, JSON.stringify(clients)); localStorage.setItem(TKEY, JSON.stringify(team)); }
-  catch (e) { alert('المتصفح مش قادر يحفظ البيانات! خد نسخة احتياطية.'); }
   render();
+  changes++;
+  pending++;
+  $('sync').textContent = '⏳ بيحفظ...';
+  queue = queue.then(persist).then(() => {
+    unsaved = false;
+    if (pending === 1) $('sync').textContent = '☁️ اتحفظ';
+  }).catch(err => {
+    unsaved = true;
+    $('sync').textContent = '⚠️ ما اتحفظش';
+    alert('التعديل ما اتحفظش على السيرفر. اتأكد من النت وما تقفلش الصفحة، أو خد نسخة احتياطية.\n' + err.message);
+  }).finally(() => pending--);
 }
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const n = v => Number(v) || 0;
@@ -219,6 +252,8 @@ function render() {
       </div>
     </div>`;
   }).join('') || '<div class="empty">مفيش عملاء هنا. دوس "+ عميل جديد".</div>';
+  $('homeClients').innerHTML = $('stats').innerHTML;
+  $('homeTeam').innerHTML = $('teamStats').innerHTML;
 }
 
 function openForm(c) {
@@ -468,10 +503,12 @@ function teamFromExcel(buffer) {
 
 function showPage(name) {
   page = name;
-  const t = name === 'team';
-  $('clientsPage').hidden = t;
+  const t = name === 'team', home = name === 'home';
+  $('homePage').hidden = !home;
+  $('clientsPage').hidden = name !== 'clients';
   $('teamPage').hidden = !t;
-  $('title').textContent = t ? '👥 TEAM ALNS' : '🎬 تفاصيل العملاء';
+  $('add').hidden = $('xlsx').hidden = home;
+  $('title').textContent = home ? '📊 الرئيسية' : t ? '👥 TEAM ALNS' : '🎬 تفاصيل العملاء';
   $('add').textContent = t ? '+ موظف جديد' : '+ عميل جديد';
   $('xlsx').textContent = t ? '📗 سحب شيت الفريق' : '📗 سحب شيت العملاء';
 }
@@ -483,8 +520,106 @@ $('menu').onclick = e => {
   $('menu').close();
 };
 
-showPage('clients');
-render();
+// ===== تسجيل الدخول والحفظ على Supabase =====
+const SUPA_URL = 'https://fuqycauzahpbmdcszwyv.supabase.co';
+const SUPA_KEY = 'sb_publishable_3St_L-0HLgzSYCJEusbYUg_FM8ARu_W';
+const db = window.supabase && window.supabase.createClient(SUPA_URL, SUPA_KEY, { auth: { storage: window.sessionStorage } });
+let uid = null, version = 0, queue = Promise.resolve(), changes = 0, pending = 0, unsaved = false;
+
+async function fetchRow() {
+  const { data, error } = await db.from('app_data').select('data, version').eq('user_id', uid).maybeSingle();
+  if (error) throw error;
+  return data;
+}
+function apply(r) {
+  clients = (r && r.data.clients) || [];
+  team = (r && r.data.team) || [];
+  version = r ? r.version : 0;
+  render();
+}
+// رقم النسخة بيمنع جهاز قديم إنه يمسح تعديلات جهاز تاني
+async function persist() {
+  const row = { user_id: uid, data: { clients, team }, version: version + 1 };
+  const q = version ? db.from('app_data').update(row).eq('user_id', uid).eq('version', version) : db.from('app_data').insert(row);
+  const { data, error } = await q.select('version');
+  if (error && error.code !== '23505') throw error;
+  if (error || !data.length) {
+    apply(await fetchRow());
+    throw new Error('البيانات اتعدلت من جهاز تاني. حملت أحدث نسخة، اعمل تعديلك تاني.');
+  }
+  version = row.version;
+}
+
+// نقل البيانات القديمة المحفوظة على المتصفح لأول مرة
+async function oldData() {
+  const read = k => { try { return JSON.parse(localStorage.getItem(k)); } catch (e) { return null; } };
+  const v = read('alns_vault');
+  if (!v) {
+    const c = read(KEY), t = read(TKEY);
+    return c || t ? { clients: c || [], team: t || [] } : null;
+  }
+  const bytes = s => Uint8Array.from(atob(s), ch => ch.charCodeAt(0));
+  for (;;) {
+    const user = prompt('فيه بيانات قديمة على المتصفح ده. اكتب اسم المستخدم القديم علشان ننقلها (أو إلغاء):');
+    if (user === null) return null;
+    const pass = prompt('كلمة السر القديمة:');
+    if (pass === null) return null;
+    try {
+      const base = await crypto.subtle.importKey('raw', new TextEncoder().encode(user.trim().toLowerCase() + '\n' + pass), 'PBKDF2', false, ['deriveKey']);
+      const key = await crypto.subtle.deriveKey({ name: 'PBKDF2', salt: bytes(v.salt), iterations: 250000, hash: 'SHA-256' }, base, { name: 'AES-GCM', length: 256 }, false, ['decrypt']);
+      return JSON.parse(new TextDecoder().decode(await crypto.subtle.decrypt({ name: 'AES-GCM', iv: bytes(v.iv) }, key, bytes(v.data))));
+    } catch (e) { alert('البيانات القديمة ما اتفتحتش. جرب تاني.'); }
+  }
+}
+
+async function enter(user) {
+  uid = user.id;
+  const r = await fetchRow();
+  apply(r);
+  $('loginForm').reset();
+  $('login').hidden = true;
+  $('app').hidden = false;
+  showPage('home');
+  if (!r) {
+    const old = await oldData();
+    if (old) { clients = old.clients || []; team = old.team || []; save(); }
+  }
+}
+
+const fail = m => { $('loginErr').textContent = m; $('loginBtn').disabled = false; };
+$('loginForm').onsubmit = async e => {
+  e.preventDefault();
+  if (!db) return fail('مكتبة السيرفر ما حملتش. اتأكد من النت واعمل Refresh.');
+  $('loginBtn').disabled = true;
+  fail('');
+  $('loginBtn').disabled = true;
+  try {
+    const { data, error } = await db.auth.signInWithPassword({ email: $('user').value.trim(), password: $('pass').value });
+    if (error) return fail(error.code === 'invalid_credentials' ? 'الإيميل أو كلمة السر غلط' : 'مشكلة في الدخول: ' + error.message);
+    await enter(data.user);
+    $('loginBtn').disabled = false;
+  } catch (err) { fail('مشكلة في السيرفر: ' + err.message); }
+};
+if (db) db.auth.getSession().then(({ data }) => data.session && enter(data.session.user)).catch(err => fail('مشكلة في السيرفر: ' + err.message));
+
+$('logout').onclick = async () => {
+  await queue;
+  if (unsaved && !confirm('فيه تعديلات ما اتحفظتش. تخرج برضه؟')) return;
+  unsaved = false;
+  await db.auth.signOut({ scope: 'local' });
+  location.reload();
+};
+window.onbeforeunload = e => { if (pending || unsaved) { e.preventDefault(); e.returnValue = ''; } };
+
+// تحديث البيانات لما ترجع للصفحة
+document.addEventListener('visibilitychange', async () => {
+  if (document.hidden || !uid || pending || unsaved || document.querySelector('dialog[open]')) return;
+  const before = changes;
+  try {
+    const r = await fetchRow();
+    if (r && before === changes && r.version > version && !document.querySelector('dialog[open]')) apply(r);
+  } catch (e) { $('sync').textContent = '⚠️ مفيش اتصال بالسيرفر'; }
+});
 </script>
 </body>
 </html>
